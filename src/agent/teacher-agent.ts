@@ -142,6 +142,12 @@ export interface AgentBuildOptions {
 	 *  THE DEFINITIVE toggleable set is TOGGLEABLE_TOOLS (job tools only);
 	 *  the filtering is generic, but writes validate against the list). */
 	toolToggles?: EnabledTools;
+	/** Tools from MCP servers switched on for this lesson (fork, 2026-12-19,
+	 *  src/server/mcp-servers.ts). Additive; never shadow a builtin name;
+	 *  ignored with an explicit `tools` registry. */
+	extraTools?: readonly AgentTool<any>[];
+	/** Instructions that come with extraTools, appended to the prompt. */
+	extraInstructions?: readonly string[];
 	/** Per-segment system-prompt override SWITCHES (the settings record's
 	 *  agent.prompts map, absent key = off — same keys the settings routes
 	 *  and effectivePromptSegments use). Provided → the prompt composes
@@ -225,6 +231,10 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 			? [withArgumentHeal(sendToUserTool)]
 			: []),
 	];
+	if (opts.tools === undefined && opts.extraTools?.length) {
+		const taken = new Set(builtinTools.map((tool) => tool.name));
+		for (const tool of opts.extraTools) if (!taken.has(tool.name)) { taken.add(tool.name); builtinTools.push(tool); }
+	}
 	const contributions = opts.tools === undefined && opts.chatId && opts.pluginContributions
 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
 		: undefined;
@@ -233,8 +243,10 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const problemTools = kind === "practice" && practice && opts.chatId
 		? pluginProblemTools(contributions?.problemTypes ?? [], opts.chatId, practice.gate, practice.graphNodes) : [];
 	// Never replace the builtin prompt or tools, or mutate an already-running Agent.
-	const systemPrompt = contributions?.instructions.length
-		? [builtinPrompt, ...contributions.instructions].join("\n\n---\n\n")
+	const extraInstructions = opts.tools === undefined && opts.extraTools?.length ? opts.extraInstructions ?? [] : [];
+	const addedInstructions = [...extraInstructions, ...(contributions?.instructions ?? [])];
+	const systemPrompt = addedInstructions.length
+		? [builtinPrompt, ...addedInstructions].join("\n\n---\n\n")
 		: builtinPrompt;
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is

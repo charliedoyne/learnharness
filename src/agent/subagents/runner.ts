@@ -1,3 +1,4 @@
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { PiEngine } from "../models.ts";
 import type { SearchProvider } from "../../core/search.ts";
 import {
@@ -89,6 +90,9 @@ export interface JobRunnerDeps {
 	 *  reports it as recoverable text). Absent seam (tests) reads the same;
 	 *  research dispatch and web_fetch do not require search credentials. */
 	searchProvider?: () => SearchProvider | null;
+	/** Tools + instructions of the MCP servers switched on for a lesson
+	 *  (fork, 2026-12-19); research jobs use them next to web search. */
+	mcpForChat?: (chatId: string) => Promise<{ tools: AgentTool<any>[]; instructions: string[] }>;
 	/** Key-presence gate (provider-key interlude, 2026-09-25): given the
 	 *  resolved engine's provider + the kind's slot tier, return the
 	 *  refusal envelope when the provider's key is missing (null = run).
@@ -373,7 +377,10 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 
 		try {
 			jobStore.updateJob(jobId, { activity: "researching" });
+			const mcp = deps.mcpForChat ? await deps.mcpForChat(job.chatId) : undefined;
 			const brief = await runResearcherAgent(prompt, {
+				extraTools: mcp?.tools,
+				extraInstructions: mcp?.instructions,
 				engine: model,
 				search: deps.searchProvider,
 				pdfDir,

@@ -43,6 +43,7 @@ import { effectiveSettings, stores } from "./stores.ts";
 import { getPluginAgentContributions, getPluginHost } from "./plugins.ts";
 import { preparePluginQuestionSubmission, reconcilePluginQuestionCompatibility, type QuestionTypeResolver } from "./plugin-questions.ts";
 import { searchAvailable, searchProvider } from "./search.ts";
+import { mcpContributionsForChat } from "./mcp-servers.ts";
 import { prepareSubmissionImages, prepareSubmissionImageChannels, prepareProblemSubmissionImageChannels, submissionImagePolicyKey } from "./submission-images.ts";
 import { preparePluginProblemSubmission, requirePluginProblemTarget, type ProblemTypeResolver } from "./plugin-problems.ts";
 import { providerKeyPresent } from "./keys.ts";
@@ -135,6 +136,7 @@ const jobRunner = createJobRunner({
 	// null = honestly unavailable; the dispatch-level drop (below) uses the
 	// same signal so keyless servers never see the research tool at all.
 	searchProvider,
+	mcpForChat: (id) => mcpContributionsForChat(id, ["web_search", "web_fetch", "web_fetch_pdf", "pdf_info", "pdf_extract", "pdf_search"]),
 });
 /** The app's ONE extraction pipeline instance — both front doors share it:
  *  quiz-triggered session runs (turn-service) and notes imports
@@ -778,7 +780,11 @@ export async function handleChatInput(
 		restoreAutomatic: (automaticIds, retainedIds) => restoreUncommittedAutomatic(chatId, constructed, automaticIds, retainedIds),
 	});
 	let pendingSideBudgetError: Error | undefined;
+	// MCP servers switched on for THIS lesson only (fork, 2026-12-19).
+	const mcp = await mcpContributionsForChat(chatId);
 	const agentOpts: AgentBuildOptions = {
+		extraTools: mcp.tools,
+		extraInstructions: mcp.instructions,
 		pluginContributions,
 		engine,
 		callPurpose,

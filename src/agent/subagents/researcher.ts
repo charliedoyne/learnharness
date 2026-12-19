@@ -84,6 +84,9 @@ export interface ResearcherRunOptions {
 	onToolStart?: (toolName: string, args: unknown) => void;
 	/** Debug: raw provider-event recording key (LH_PROVIDER_EVENTS=1). */
 	chatId?: string;
+	/** MCP tools switched on for the lesson (fork, 2026-12-19), and their guidance. */
+	extraTools?: readonly AgentTool<any>[];
+	extraInstructions?: readonly string[];
 }
 
 /**
@@ -98,11 +101,15 @@ export const RESEARCH_MAX_TURNS = 20;
 export async function runResearcherAgent(prompt: string, opts: ResearcherRunOptions = {}): Promise<string> {
 	const tools = Object.values(createWebTools(opts.search ?? (() => null)));
 	if (opts.pdfDir) tools.push(...Object.values(createPdfReadTools(opts.pdfDir)));
+	for (const tool of opts.extraTools ?? []) if (!tools.some((t) => t.name === tool.name)) tools.push(tool);
+	const systemPrompt = opts.extraInstructions?.length && opts.extraTools?.length
+		? [INSTRUCTIONS, ...opts.extraInstructions].join("\n\n")
+		: INSTRUCTIONS;
 	const { text, newMessages } = await runSubagent(tools, {
 		role: "researcher",
 		prompt,
 		engine: opts.engine,
-		systemPrompt: INSTRUCTIONS,
+		systemPrompt,
 		maxTurns: RESEARCH_MAX_TURNS,
 		abortSignal: opts.abortSignal,
 		onUsage: opts.onUsage,
@@ -122,7 +129,7 @@ export async function runResearcherAgent(prompt: string, opts: ResearcherRunOpti
 			timestamp: Date.now(),
 		}],
 		engine: opts.engine,
-		systemPrompt: INSTRUCTIONS,
+		systemPrompt,
 		maxTurns: 1,
 		abortSignal: opts.abortSignal,
 		onUsage: opts.onUsage,
