@@ -62,6 +62,34 @@ function cite(hit) {
 	};
 }
 
+/** "EFTA00129126" / "efta00129126" → "efta-efta00129126"; other ids as given. */
+export function documentId(id) {
+	const raw = String(id ?? "").trim();
+	const efta = /^(?:efta-)?(?:efta)?0*(\d{1,8})$/i.exec(raw.replace(/^efta-efta/i, "efta"));
+	if (/^efta/i.test(raw) && efta) return `efta-efta${efta[1].padStart(8, "0")}`;
+	if (!/^[a-z0-9][a-z0-9_-]{1,60}$/i.test(raw)) throw new Error(`Not a document id: ${raw}`);
+	return raw;
+}
+
+/** The document page streams its data as React Server Component rows inside
+ *  self.__next_f.push([1,"…"]) scripts; the OCR text is either inline in
+ *  "ocrText" or a "$<row>" reference to a "<row>:T<hex bytes>," text row. */
+export function ocrTextFromPage(html) {
+	const pushes = [...html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)].map((m) => JSON.parse(m[1]));
+	const stream = pushes.join("");
+	// The first "ocrText" is the UI label ("OCR Text"); the document's own is
+	// a "$row" reference or the longest inline value.
+	const values = [...stream.matchAll(/"ocrText":("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]));
+	const value = values.find((v) => /^\$T?[0-9a-f]+$/.test(v)) ?? values.filter((v) => v !== "OCR Text").sort((x, y) => y.length - x.length)[0];
+	if (!value) return null;
+	if (!value.startsWith("$")) return value;
+	const row = value.slice(1).replace(/^T/, "");
+	const header = new RegExp(`(?<![0-9a-f])${row}:T([0-9a-f]+),`).exec(stream);
+	if (!header) return null;
+	const bytes = Buffer.from(stream.slice(header.index + header[0].length), "utf8");
+	return bytes.subarray(0, parseInt(header[1], 16)).toString("utf8");
+}
+
 const text = (value) => ({ content: [{ type: "text", text: JSON.stringify(value, null, 1) }] });
 
 const server = new McpServer({ name: "epstein-files", version: "0.1.0" }, {
@@ -98,6 +126,35 @@ server.registerTool("list_epstein_documents", {
 }, async ({ query, source, page }) => {
 	const json = await get("/documents", { q: query, source, page, per_page: 15 });
 	return text({ query, source, page, total: json.meta?.total, documents: (json.data ?? []).map(cite) });
+});
+
+server.registerTool("get_epstein_document", {
+	description: "Read the full OCR text of one Epstein-files document by its id or EFTA number (e.g. EFTA00129126, efta-efta00129126, d-14886), so you can quote it. Use this instead of opening justice.gov PDF links: those are age-gated and cannot be fetched. Long documents come in pages of max_chars; continue with offset.",
+	inputSchema: {
+		id: z.string().min(3).describe("Document id or EFTA number from a search result"),
+		offset: z.number().int().min(0).default(0).describe("Character offset to start from"),
+		max_chars: z.number().int().min(1000).max(40000).default(15000),
+	},
+}, async ({ id, offset, max_chars }) => {
+	const docId = documentId(id);
+	const response = await fetch(`https://epsteinexposed.com/documents/${encodeURIComponent(docId)}`, { headers: { "User-Agent": UA, Accept: "text/html" }, signal: AbortSignal.timeout(30_000) });
+	if (!response.ok) throw new Error(`Epstein Exposed returned ${response.status} for ${docId}`);
+	const html = await response.text();
+	const full = ocrTextFromPage(html);
+	const title = clean(/<title>([^<]*)<\/title>/.exec(html)?.[1] ?? "").replace(/(?:\s*[-|–]\s*Epstein\s+(?:Exposed|Files))+\s*$/u, "");
+	const ref = eftaOf(docId);
+	if (!full) return text({ id: docId, ...(ref ? { efta: ref.efta, doj_pdf: ref.url } : {}), title, error: "No text found for this document (it may be an image-only page or the id may be wrong)." });
+	const slice = full.slice(offset, offset + max_chars);
+	return text({
+		id: docId,
+		...(ref ? { efta: ref.efta, doj_pdf: ref.url } : {}),
+		title,
+		page_url: `https://epsteinexposed.com/documents/${docId}`,
+		total_chars: full.length,
+		offset,
+		...(offset + slice.length < full.length ? { next_offset: offset + slice.length } : {}),
+		text: slice,
+	});
 });
 
 server.registerTool("search_flight_logs", {

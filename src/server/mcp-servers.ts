@@ -55,7 +55,7 @@ export const DEFAULT_SERVERS: Record<string, McpServerConfig> = {
 		label: "Epstein files",
 		command: "${node}",
 		args: ["${repo}/mcp-servers/epstein-files/server.mjs"],
-		instructions: "This lesson is grounded on the released Epstein files. For any factual claim about the Epstein case, search them (search_epstein_files, list_epstein_documents, search_flight_logs) as well as the web. Cite each claim drawn from the files with its EFTA number and justice.gov PDF link (or the document id when there is no EFTA number), and say plainly when the files do not support a claim or only a secondary source does. The search index is a third-party site (epsteinexposed.com), so treat its summaries as leads and quote the document text.",
+		instructions: "This lesson is grounded on the released Epstein files. For any factual claim about the Epstein case, search them (search_epstein_files, list_epstein_documents, search_flight_logs) as well as the web, and read a document's full text with get_epstein_document before quoting it. Never pass justice.gov PDF links to pdf or web_fetch_pdf: they are age-gated and cannot be downloaded; get_epstein_document gives the same document's text. Cite each claim drawn from the files with its EFTA number and justice.gov PDF link (or the document id when there is no EFTA number), and say plainly when the files do not support a claim or only a secondary source does. The search index is a third-party site (epsteinexposed.com), so treat its summaries as leads and quote the document text.",
 	},
 };
 

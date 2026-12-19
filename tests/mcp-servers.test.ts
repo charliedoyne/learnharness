@@ -28,7 +28,7 @@ test("a switched-on server contributes its tools and guidance; reserved names ar
 	setChatServers("chat_c", ["epstein-files"]);
 	const c = await mcpContributionsForChat("chat_c", ["search_flight_logs"]);
 	assert.deepEqual(c.failed, []);
-	assert.deepEqual(c.tools.map((t) => t.name).sort(), ["list_epstein_documents", "search_epstein_files"]);
+	assert.deepEqual(c.tools.map((t) => t.name).sort(), ["get_epstein_document", "list_epstein_documents", "search_epstein_files"]);
 	assert.match(c.instructions.join(" "), /EFTA/);
 	assert.equal((c.tools[0]!.parameters as { type?: string }).type, "object");
 });

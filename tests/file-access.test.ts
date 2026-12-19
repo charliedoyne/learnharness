@@ -223,6 +223,9 @@ describe("live policy and all learner-source surfaces", () => {
 			await assert.rejects(tools.find!.execute!("x", { path: outside, pattern: "*" }), boundary);
 			await assert.rejects(tools.grep!.execute!("x", { path: outside, pattern: "x" }), boundary);
 			await assert.rejects(tools.pdf!.execute!("x", { path: path.join(outside, "sample.pdf"), question: "?" }), boundary);
+			// A web link is refused with guidance, never resolved as a home path (fork, 2026-12-19).
+			const web = await tools.pdf!.execute!("x", { path: "https://www.justice.gov/epstein/files/DataSet%209/EFTA00129126.pdf", question: "?" });
+			assert.match(JSON.stringify(web.content), /web link/);
 			if (tools.show_image) await assert.rejects(tools.show_image.execute!("x", { path: path.join(outside, "image.png") }), boundary);
 			if (tools.visual) await assert.rejects(tools.visual.execute!("x", { brief: "mark", image: path.join(outside, "image.png") }), boundary);
 		}

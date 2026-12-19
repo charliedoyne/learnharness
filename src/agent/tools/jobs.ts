@@ -178,6 +178,11 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 			execute: serverExecute("pdf", pdfInputSchema, (input, { toolCallId }) => {
 				// Admission uses the current boundary; the queued reader checks
 				// again at job start. Preserve raw args/history and replay IDs.
+				// A web link is not a local file (fork, 2026-12-19): say so instead of
+				// failing later with ENOENT on "<home>/https:/…".
+				if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input.path.trim())) {
+					return `pdf reads local files only, and "${input.path}" is a web link. For a PDF on the web, start research and ask it to read the PDF (web_fetch_pdf). For Epstein-files documents, use get_epstein_document with the EFTA number instead: justice.gov PDFs are age-gated and cannot be downloaded.`;
+				}
 				if (!ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId)) resolveSourcePath(input.path);
 				return dispatch(ctx, "pdf", toolCallId, PDF_ACK, input);
 			}),
