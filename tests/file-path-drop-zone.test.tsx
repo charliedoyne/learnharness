@@ -48,7 +48,13 @@ async function fixture({ desktop = true, claimed = true, onContentRoot }: {
 	for (const [name, next] of Object.entries({
 		React, window: win, document: doc, Node: win.Node, HTMLElement: win.HTMLElement, Element: win.Element,
 		Event: win.Event, CustomEvent: win.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true,
-		fetch: () => { uploads++; throw new Error("No network expected for file drops"); },
+		// Desktop drops never upload; a browser drop uploads the bytes (fork, 2026-12-19).
+		fetch: async (_url: string, init: { body: FormData }) => {
+			uploads++;
+			if (desktop) throw new Error("No network expected for desktop file drops");
+			const names = (init.body.getAll("files") as File[]).map((file) => `/uploads/${file.name}`);
+			return new Response(JSON.stringify({ paths: names }), { status: 200, headers: { "Content-Type": "application/json" } });
+		},
 	})) {
 		previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
 		Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: next });
@@ -106,6 +112,7 @@ async function fixture({ desktop = true, claimed = true, onContentRoot }: {
 	return {
 		doc, editor, appends, resolved, file, transfer, event,
 		get value() { return value; },
+		get uploads() { return uploads; },
 		get status() { return doc.querySelector('[role="status"]')?.textContent ?? ""; },
 		focusEditor(offset: number) {
 			editor.focus();
@@ -153,24 +160,22 @@ test("unfocused drop uses the dictation target registry, not the last focused ed
 	f.assertPathOnly();
 });
 
-test("browser drop prevents navigation, explains desktop-only local paths and never infers File.name", async () => {
+test("browser drop uploads the files and attaches the saved copies", async () => {
 	const f = await fixture({ desktop: false });
-	const transfer = f.transfer([f.file("/not/a/backing/path.pdf")]);
+	const transfer = f.transfer([f.file("notes.pdf")]);
 	const enter = await f.event("dragenter", transfer);
 	assert.equal(enter.defaultPrevented, true);
-	assert.match(f.doc.querySelector('[data-testid="file-path-drop-indicator"]')!.textContent!, /desktop app/);
+	assert.match(f.doc.querySelector('[data-testid="file-path-drop-indicator"]')!.textContent!, /upload/);
 	const over = await f.event("dragover", transfer);
 	assert.equal(over.defaultPrevented, true);
 	assert.equal(transfer.dropEffect, "copy");
 	const drop = await f.event("drop", transfer);
 	assert.equal(drop.defaultPrevented, true);
-	assert.match(f.status, /Local file paths can only be attached in the desktop app/);
-	assert.match(f.status, /paste a full path instead/);
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+	assert.equal(f.uploads, 1);
 	assert.equal(f.doc.querySelector('[data-testid="file-path-drop-indicator"]'), null);
-	assert.equal(f.value, "readthis");
-	assert.deepEqual(f.appends, []);
+	assert.deepEqual(f.appends, ["`/uploads/notes.pdf`"]);
 	assert.deepEqual(f.resolved, []);
-	f.assertPathOnly();
 });
 
 test("mixed files and directories retain one original path each in drop order; invalid paths are skipped", async () => {
@@ -237,7 +242,7 @@ test("non-file drags stay native; sidebar file drops prevent navigation without 
 });
 
 test("nested enter/leave depth keeps the drop overlay until the zone is left; notice is dismissible", async () => {
-	const f = await fixture({ desktop: false });
+	const f = await fixture();
 	const transfer = f.transfer([f.file("notes.pdf")]);
 	await f.event("dragenter", transfer);
 	await f.event("dragenter", transfer);

@@ -1,5 +1,6 @@
 "use client";
 
+import { uploadFiles } from "@/lib/upload-files";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { FilePathChip } from "./file-path-chip";
@@ -213,12 +214,29 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 				}
 			}
 		}
+		function pasteFiles(files: File[]) {
+			if (files.length === 0) return;
+			const resolve = window.lh?.getPathForFile;
+			const local: string[] = [];
+			const upload: File[] = [];
+			for (const file of files) {
+				let found = "";
+				try { found = resolve?.(file) ?? ""; } catch { /* no path: upload it */ }
+				if (found) local.push(found); else upload.push(file);
+			}
+			const insert = (paths: string[]) => { if (mounted && paths.length) root.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths })); };
+			insert(local);
+			if (upload.length) uploadFiles(upload).then(insert, (error) => console.error("[attach] paste upload failed", error));
+		}
 		function paste(event: ClipboardEvent) {
 			if (event.defaultPrevented) return;
 			event.preventDefault();
 			const text = event.clipboardData?.getData("text/plain") ?? "";
 			// Image/file/HTML-only clipboard contents are not text replacement.
-			if (text === "") return;
+			// Pasted files (a screenshot, a copied file) become attachments:
+			// their own path in the desktop app when there is one, else an
+			// uploaded copy (fork, 2026-12-19).
+			if (text === "") { pasteFiles(Array.from(event.clipboardData?.files ?? [])); return; }
 			if (composing.current) pendingPaste.push(text);
 			else replace(text);
 		}
