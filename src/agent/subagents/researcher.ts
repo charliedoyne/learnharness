@@ -91,21 +91,44 @@ export interface ResearcherRunOptions {
  * text = the brief. The engine and search seam are injectable so tests run
  * the loop scripted.
  */
+/** Research model calls before the forced write-up (was 12; broad topics
+ *  routinely used them all on searches and fetches). */
+export const RESEARCH_MAX_TURNS = 20;
+
 export async function runResearcherAgent(prompt: string, opts: ResearcherRunOptions = {}): Promise<string> {
 	const tools = Object.values(createWebTools(opts.search ?? (() => null)));
 	if (opts.pdfDir) tools.push(...Object.values(createPdfReadTools(opts.pdfDir)));
-	const { text } = await runSubagent(tools, {
+	const { text, newMessages } = await runSubagent(tools, {
 		role: "researcher",
 		prompt,
 		engine: opts.engine,
 		systemPrompt: INSTRUCTIONS,
-		maxTurns: 12,
+		maxTurns: RESEARCH_MAX_TURNS,
 		abortSignal: opts.abortSignal,
 		onUsage: opts.onUsage,
 		onToolStart: opts.onToolStart,
 		chatId: opts.chatId,
 	});
-	return text;
+	if (text.trim()) return text;
+	// Out of turns while still searching/fetching (fork, 2026-12-19): the
+	// last turn was a tool call, so there is no brief yet. One more call,
+	// with no tools, writes the brief from what was gathered instead of
+	// failing the whole job with "the researcher produced no text".
+	const { text: brief } = await runSubagent([], {
+		role: "researcher",
+		messages: [...newMessages, {
+			role: "user",
+			content: "You are out of research steps. Do not call any tools. Write your final brief now, in the required format, from what you have gathered so far, and list what you could not cover under Gaps.",
+			timestamp: Date.now(),
+		}],
+		engine: opts.engine,
+		systemPrompt: INSTRUCTIONS,
+		maxTurns: 1,
+		abortSignal: opts.abortSignal,
+		onUsage: opts.onUsage,
+		chatId: opts.chatId,
+	});
+	return brief;
 }
 
 export type ResearcherAgent = ReturnType<typeof runResearcherAgent>;

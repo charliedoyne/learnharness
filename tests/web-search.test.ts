@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { createWebTools } from "../src/agent/tools/web.ts";
 import { safeFetchOverride } from "../src/agent/tools/safe-fetch.ts";
 import { jobTools } from "../src/agent/tools/jobs.ts";
-import { runResearcherAgent } from "../src/agent/subagents/researcher.ts";
+import { RESEARCH_MAX_TURNS, runResearcherAgent } from "../src/agent/subagents/researcher.ts";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import type { JobStore } from "../src/core/ports.ts";
 import type { JobRecord } from "../src/core/contracts.ts";
@@ -328,5 +328,27 @@ describe("keyless role registries", () => {
 		);
 		assert.equal("research" in tools, false);
 		assert.ok(tools.pdf && tools.demo && tools.visual);
+	});
+});
+
+describe("researcher out of turns", () => {
+	it("writes the brief from what it gathered instead of returning no text", async () => {
+		const faux = createFauxCore({});
+		const steps: FauxResponseStep[] = [];
+		for (let i = 0; i < RESEARCH_MAX_TURNS; i++) {
+			steps.push(() => fauxAssistantMessage([fauxToolCall("web_search", { query: `q${i}` }, { id: `s${i}` })], { stopReason: "toolUse" }));
+		}
+		steps.push((context) => {
+			const last = context.messages.at(-1);
+			assert.ok(last && last.role === "user");
+			assert.match(JSON.stringify(last.content), /out of research steps/);
+			assert.equal(context.messages.filter((m) => m.role === "toolResult").length, RESEARCH_MAX_TURNS, "keeps every gathered result");
+			return fauxAssistantMessage([fauxText("## Summary\nPartial brief.")]);
+		});
+		faux.setResponses(steps);
+		assert.equal(await runResearcherAgent("Broad topic", {
+			engine: { model: faux.getModel(), streamFn: faux.streamSimple },
+			search: () => stubProvider(),
+		}), "## Summary\nPartial brief.");
 	});
 });
