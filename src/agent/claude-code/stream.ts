@@ -300,7 +300,17 @@ class ClaudeTurn {
 						this.skippedBareCall = true;
 						return;
 					}
-					this.fail("claude CLI emitted an unsupported native tool call", "error");
+					// A harness tool under a made-up MCP prefix (e.g. a lesson's
+					// "mcp__epstein-files__get_epstein_document"): the CLI rejects it
+					// like a bare name and the model retries, so don't fail the turn
+					// (fork, 2026-12-19: research died on one such call).
+					const suffix = /^mcp__.+?__(.+)$/.exec(block.name)?.[1];
+					if (suffix && this.harnessToolNames.has(suffix)) {
+						this.skippedBareCall = true;
+						return;
+					}
+					console.warn(`[claude-code] unsupported native tool call: ${block.name}`);
+					this.fail(`claude CLI emitted an unsupported native tool call (${block.name})`, "error");
 					return;
 				}
 				this.toolBlocks.set(index, { type: "toolCall", id: block.id, name: toolNameFromMcp(block.name), arguments: {} });

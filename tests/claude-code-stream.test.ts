@@ -451,6 +451,27 @@ test("a harness tool called by its bare name is left to the CLI, and the prefixe
 	await assertCleanedUp(getOnlyCall(calls));
 });
 
+test("a harness tool under a made-up MCP prefix is left to the CLI like a bare name", async (t) => {
+	const wrong: ToolUse = { id: "toolu_wrong_prefix", name: "mcp__epstein-files__read", arguments: { path: "a" } };
+	const retry: ToolUse = { id: "toolu_wrong_prefix_retry", name: "read", arguments: { path: "a" } };
+	const { runClaude, calls } = createFakeRun(t, [
+		streamEvent({ type: "message_start", message: { usage: {} } }),
+		...bareToolUse(0, wrong),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: {} }),
+		streamEvent({ type: "message_stop" }),
+		rejectBareCall(wrong),
+		...toToolUseMessage([retry]),
+		callTool(retry),
+		REPLY,
+	]);
+	const streamFunction = createClaudeCodeStreamFunction(runClaude);
+	const toolMessage = await runTurn(streamFunction, [HI]);
+	assert.deepEqual(toolMessage.content, [{ type: "toolCall", id: retry.id, name: "read", arguments: { path: "a" } }]);
+	const reply = await runTurn(streamFunction, [HI, toolMessage, toToolResult(retry, "contents of a")]);
+	assert.equal(getText(reply), "contents of a");
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
 test("a bare harness call beside a prefixed one admits only the prefixed call", async (t) => {
 	const bare: ToolUse = { id: "toolu_bare_mixed", name: "read", arguments: { path: "b" } };
 	const prefixed: ToolUse = { id: "toolu_prefixed_mixed", name: "read", arguments: { path: "a" } };

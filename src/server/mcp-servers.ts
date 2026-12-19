@@ -165,7 +165,8 @@ function toAgentTool(serverId: string, live: LiveClient, info: McpToolInfo): Age
 	return {
 		name: info.name,
 		label: info.name,
-		description: `${info.description ?? info.name} (from the ${serverId} MCP server)`,
+		// No server name here: models then invent "mcp__<server>__<tool>" names.
+		description: info.description ?? info.name,
 		parameters: { type: "object", properties: {}, ...parameters } as AgentTool<any>["parameters"],
 		execute: async (_toolCallId, input, signal) => {
 			try {
