@@ -56,6 +56,12 @@ if stop_running ; then
 fi
 
 # 2. Latest code.
+# npm install rewrites package-lock.json on this Mac (peer flags, optional
+# deps), which used to count as "local changes" and block every update.
+# When the lockfile is the only change, drop that churn and pull.
+if [[ "$(git status --porcelain --untracked-files=no)" == " M package-lock.json" ]]; then
+	git checkout -- package-lock.json && echo "reset npm's package-lock.json churn"
+fi
 locks() { cat package-lock.json plugins/*/package-lock.json 2>/dev/null | shasum; }
 lock_before="$(locks)"
 head_before="$(git rev-parse HEAD 2>/dev/null)"
@@ -104,9 +110,13 @@ fi
 #    the first page has compiled (Electron's dev shell loads its URL once,
 #    so an early window stays blank). Closing the window stops Next.
 notify "Starting… the window opens when it's ready (first start can take a minute)."
-URL="http://localhost:3000"
+# Port 4747, not Next's default 3000: Charlie's other local apps use 3000
+# and 8765. Override for one launch with LH_PORT=xxxx.
+PORT="${LH_PORT:-4747}"
+URL="http://localhost:$PORT"
+echo "serving on $URL"
 (
-	"$REPO/node_modules/.bin/next" dev >>"$LOG" 2>&1 &
+	"$REPO/node_modules/.bin/next" dev -H localhost -p "$PORT" >>"$LOG" 2>&1 &
 	for _ in {1..90}; do
 		curl -s -o /dev/null --max-time 180 "$URL" && break
 		sleep 2
